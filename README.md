@@ -14,16 +14,36 @@ Oxrift 是一个用 Rust 编写特化多用户性能和单节点多实例功能�
 
 适用于运行 systemd 的 x86_64 和 ARM64 Linux，要求 glibc 2.35 或更新版本，并已安装 `curl`。用 root 用户执行其中一条。
 
+**打开中文管理菜单**
+
+```bash
+curl -fsSLo oxrift-install.sh https://raw.githubusercontent.com/wmsxwd/oxrift/main/scripts/install.sh && bash oxrift-install.sh --menu
+```
+
+首次安装选 `1`，需要接入 V2Node 可直接选 `13`，按提示输入面板地址、节点 ID 和密钥。安装后用 root 运行 `oxriftctl` 再次打开菜单。已有安装也可以用上面的命令打开菜单，选 `12` 单独安装或更新管理脚本。
+
+| 编号 | 操作 |
+| --- | --- |
+| 0 | 用 `vi` 或指定的编辑器修改主配置。校验通过后保存，可选择立即重启。 |
+| 1–3 | 安装、更新、卸载核心。安装和更新会开启自启并重启服务。卸载保留配置、服务用户和管理脚本。 |
+| 4–8 | 启动、停止、重启、查看状态和跟踪日志。按 Ctrl+C 结束日志跟踪。 |
+| 9–10 | 开启或关闭开机自启。 |
+| 11–13 | 查看核心版本、更新管理脚本、生成 V2Node 配置并安装。已有自定义配置时请用选项 `0` 编辑。 |
+| 14 | 在运行中的 firewalld 默认区域或 UFW 放行指定的 TCP 和 UDP 端口。输入 `ALL` 并确认会放行全部端口，可能暴露其他服务。建议只开放所需端口。 |
+| 15 | 退出菜单。 |
+
+管理脚本来自本仓库的 `main` 分支。核心仍从 [hajidishu/oxrift Releases](https://github.com/hajidishu/oxrift/releases) 下载并校验 SHA-256。
+
 **安装或更新 Oxrift**
 
 ```bash
-curl -fsSLo oxrift-install.sh https://raw.githubusercontent.com/hajidishu/oxrift/main/scripts/install.sh && bash oxrift-install.sh
+curl -fsSLo oxrift-install.sh https://raw.githubusercontent.com/wmsxwd/oxrift/main/scripts/install.sh && bash oxrift-install.sh
 ```
 
 **安装并接入 V2Node 面板**
 
 ```bash
-curl -fsSLo oxrift-install.sh https://raw.githubusercontent.com/hajidishu/oxrift/main/scripts/install.sh && bash oxrift-install.sh --interface v2node --api-host 'https://panel.example.com' --node-id '12' --api-key '你的节点通讯密钥'
+curl -fsSLo oxrift-install.sh https://raw.githubusercontent.com/wmsxwd/oxrift/main/scripts/install.sh && bash oxrift-install.sh --interface v2node --api-host 'https://panel.example.com' --node-id '12' --api-key '你的节点通讯密钥'
 ```
 
 `--interface` 指定面板 API 接口，目前支持 `v2node`。把示例中的地址、ID 和密钥换成面板提供的值。一个面板有多个节点时，可以写 `--node-id '12,13'`。脚本会生成 `/etc/oxrift/oxrift.yaml` 并启动开机自启的 `oxrift.service`，节点和用户由面板下发。更新时会保留原有配置。更换面板或接入多个面板的写法见 [V2Node 配置](docs/panels/v2node.md)。
