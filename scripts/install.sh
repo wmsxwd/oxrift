@@ -2,9 +2,198 @@
 set -euo pipefail
 
 fail() {
-    printf 'Oxrift 安装失败：%s\n' "$*" >&2
+    printf 'Oxrift 操作失败：%s\n' "$*" >&2
     exit 1
 }
+
+config_dir=/etc/oxrift
+config="$config_dir/oxrift.yaml"
+unit=/etc/systemd/system/oxrift.service
+binary=/usr/local/bin/oxrift
+manager=/usr/local/bin/oxriftctl
+script_url=https://raw.githubusercontent.com/wmsxwd/oxrift/main/scripts/install.sh
+
+install_manager() (
+    local staged
+    staged=$(mktemp "$manager.XXXXXXXX")
+    trap 'rm -f -- "$staged"' EXIT
+    install -m 0755 "$1" "$staged"
+    mv -fT -- "$staged" "$manager"
+)
+
+confirm() {
+    local answer
+    read -rp "$1 [y/N] " answer
+    [[ $answer == [yY] ]] || { echo '已取消。'; exit 0; }
+}
+
+lock_install() {
+    exec 9>/run/lock/oxrift-install.lock
+    flock -n 9 || fail '另一个管理进程正在运行。'
+}
+
+edit_config() (
+    local editor=${EDITOR:-vi} draft
+    lock_install
+    [[ -f $config && ! -L $config ]] || fail "请检查配置路径 $config。"
+    draft=$(mktemp "$config_dir/.edit.XXXXXXXX.yaml")
+    trap 'rm -f -- "$draft"' EXIT
+    cp -- "$config" "$draft"
+    "$editor" "$draft"
+    if cmp -s "$draft" "$config"; then
+        echo '配置未修改。'
+        return
+    fi
+    chown --reference="$config" "$draft"
+    chmod --reference="$config" "$draft"
+    runuser -u oxrift -- "$binary" check --config "$draft"
+    mv -fT -- "$draft" "$config"
+    echo '配置已保存。'
+    confirm '立即重启服务？'
+    systemctl restart oxrift.service
+)
+
+open_ports() {
+    local port proto
+    read -rp '输入端口号，或输入 ALL 放行全部 TCP 和 UDP 端口：' port
+    if [[ $port == ALL ]]; then
+        echo '警告：所有监听端口都可能暴露到公网。'
+        confirm '确认放行 1–65535 的所有 TCP 和 UDP 端口？'
+    elif [[ ! $port =~ ^[1-9][0-9]{0,4}$ ]] || ((port > 65535)); then
+        fail '端口范围为 1–65535。'
+    else
+        confirm "确认放行 TCP 和 UDP 端口 $port？"
+    fi
+    if systemctl is-active --quiet firewalld.service; then
+        [[ $port != ALL ]] || port=1-65535
+        for proto in tcp udp; do
+            firewall-cmd --permanent --add-port="$port/$proto"
+            firewall-cmd --add-port="$port/$proto"
+        done
+    elif command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q '^Status: active'; then
+        [[ $port != ALL ]] || port=1:65535
+        ufw allow "$port/tcp"
+        ufw allow "$port/udp"
+    else
+        fail '未检测到运行中的 firewalld 或 UFW。'
+    fi
+}
+
+menu_action() (
+    set -e
+    local tmp
+    case $1 in
+        0) edit_config ;;
+        1)
+            [[ ! -e $binary ]] || fail '已安装，请选择更新。'
+            bash "$0" --install ;;
+        2)
+            [[ -x $binary ]] || fail '请先安装。'
+            confirm '更新核心并启用开机自启、重启服务？'
+            bash "$0" --install ;;
+        3)
+            confirm "停止服务并删除 $unit 和 $binary？保留配置、用户和管理脚本。"
+            lock_install
+            if [[ -e $unit ]]; then
+                systemctl disable --now oxrift.service
+                rm -- "$unit"
+                systemctl daemon-reload
+            fi
+            rm -f -- "$binary"
+            echo '已卸载 Oxrift。' ;;
+        4) systemctl start oxrift.service ;;
+        5) systemctl stop oxrift.service ;;
+        6) systemctl restart oxrift.service ;;
+        7) systemctl --no-pager status oxrift.service || [[ $? == 3 ]] ;;
+        8)
+            echo '按 Ctrl+C 返回菜单。'
+            journalctl -u oxrift.service -n 50 -f ;;
+        9) systemctl enable oxrift.service ;;
+        10) systemctl disable oxrift.service ;;
+        11) "$binary" --version ;;
+        12)
+            confirm "从 $script_url 更新管理脚本？"
+            lock_install
+            tmp=$(mktemp)
+            trap 'rm -f -- "$tmp"' EXIT
+            curl -fsSL --retry 3 "$script_url" -o "$tmp"
+            bash -n "$tmp"
+            grep -q '^menu_action()' "$tmp"
+            install_manager "$tmp"
+            echo '已更新，重新运行 oxriftctl 生效。' ;;
+        13)
+            confirm '生成 V2Node 配置并安装最新核心、启用开机自启、重启服务？'
+            bash "$0" --setup ;;
+        14) open_ports ;;
+        *) echo '请输入 0–15 之间的菜单编号。' ;;
+    esac
+)
+
+show_menu() {
+    local green='' reset='' choice state boot
+    if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
+        green=$'\033[32m'
+        reset=$'\033[0m'
+    fi
+    while true; do
+        if [[ -x $binary ]]; then
+            state=$(systemctl is-active oxrift.service 2>/dev/null) || :
+            boot=$(systemctl is-enabled oxrift.service 2>/dev/null) || :
+            state="${state:-未知}    开机自启：${boot:-未知}"
+        else
+            state=未安装
+        fi
+        cat <<MENU
+
+  ${green}Oxrift 后端管理脚本${reset} · Linux / systemd
+  https://github.com/wmsxwd/oxrift
+  服务状态：$state
+  ---------------------------------------
+  ${green} 0.${reset} 修改配置文件
+  ---------------------------------------
+  ${green} 1.${reset} 安装 Oxrift
+  ${green} 2.${reset} 更新 Oxrift
+  ${green} 3.${reset} 卸载 Oxrift
+  ---------------------------------------
+  ${green} 4.${reset} 启动 Oxrift
+  ${green} 5.${reset} 停止 Oxrift
+  ${green} 6.${reset} 重启 Oxrift
+  ${green} 7.${reset} 查看服务状态
+  ${green} 8.${reset} 查看实时日志
+  ---------------------------------------
+  ${green} 9.${reset} 设置开机自启
+  ${green}10.${reset} 取消开机自启
+  ---------------------------------------
+  ${green}11.${reset} 查看核心版本
+  ${green}12.${reset} 更新管理脚本
+  ${green}13.${reset} 生成 V2Node 配置并安装
+  ${green}14.${reset} 放行网络端口
+  ${green}15.${reset} 退出脚本
+
+MENU
+        read -rp '请选择 [0–15]：' choice || return 0
+        [[ $choice != 15 ]] || return 0
+        # Keep failures and Ctrl+C in the selected action local to that action.
+        trap ':' INT
+        set +e
+        menu_action "$choice"
+        case $? in 0|130) ;; *) echo '操作失败，请检查上方提示。' >&2 ;; esac
+        set -e
+        trap - INT
+        read -rp '按回车返回菜单…' || return 0
+    done
+}
+
+require_systemd() {
+    [[ $EUID -eq 0 ]] || fail '请用 root 用户运行。'
+    [[ $(uname -s) == Linux && -d /run/systemd/system ]] || fail '需要运行 systemd 的 Linux 系统。'
+}
+
+if [[ ${1:-} == --menu || ( ${0##*/} == oxriftctl && $# == 0 ) ]]; then
+    require_systemd
+    show_menu
+    exit 0
+fi
 
 version=
 panel_interface=
@@ -13,6 +202,14 @@ api_key=
 node_ids=
 while (($#)); do
     case $1 in
+        --install) shift ;;
+        --setup)
+            panel_interface=v2node
+            read -rp '面板地址（含 https:// 或 http://）：' api_host
+            read -rp '节点 ID（多个用英文逗号分隔）：' node_ids
+            read -rsp '节点通讯密钥：' api_key
+            echo
+            shift ;;
         --interface|--api-host|--api-key|--node-id)
             [[ -n ${2:-} ]] || fail "$1 需要填写值。"
             case $1 in
@@ -24,7 +221,7 @@ while (($#)); do
             shift 2
             ;;
         -h|--help)
-            printf '用法：bash install.sh [版本号] [--interface v2node --api-host URL --node-id ID[,ID] --api-key KEY]\n'
+            printf '用法：bash install.sh [--menu] 或 bash install.sh [版本号] [--interface v2node --api-host URL --node-id ID[,ID] --api-key KEY]\n'
             exit 0
             ;;
         --*) fail "未知选项：$1" ;;
@@ -66,8 +263,7 @@ write_config() {
     esac
 }
 
-[[ $EUID -eq 0 ]] || fail '请用 root 用户运行。'
-[[ $(uname -s) == Linux && -d /run/systemd/system ]] || fail '需要运行 systemd 的 Linux 系统。'
+require_systemd
 
 case $(uname -m) in
     x86_64) asset=oxrift-linux-amd64 ;;
@@ -121,13 +317,7 @@ else
 fi
 [[ $("$download" --version) == "oxrift ${version#v}" ]] || fail '无法运行当前版本的二进制文件。'
 
-config_dir=/etc/oxrift
-config="$config_dir/oxrift.yaml"
-unit=/etc/systemd/system/oxrift.service
-binary=/usr/local/bin/oxrift
-
-exec 9>/run/lock/oxrift-install.lock
-flock -n 9 || fail '另一个安装进程正在运行。'
+lock_install
 
 create_config=false
 if [[ ! -e $config && ! -L $config ]]; then
@@ -193,6 +383,10 @@ UNIT
     install -m 0644 "$work_dir/oxrift.service" "$unit"
 fi
 
+if [[ -f $0 && ! $0 -ef $manager ]]; then
+    install_manager "$0"
+    echo '运行 oxriftctl 打开管理菜单。'
+fi
 systemctl daemon-reload
 systemctl enable oxrift.service
 systemctl restart oxrift.service
