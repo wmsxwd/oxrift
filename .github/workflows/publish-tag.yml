@@ -1,0 +1,56 @@
+name: Publish verified tag build
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Build and release run ID for the tag
+        required: true
+        type: string
+      tag:
+        description: Release tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Verify source workflow, tag and commit
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $RUN_ID =~ ^[0-9]+$ ]]
+          sha=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$sha" --arg tag "$TAG" '
+            .path == ".github/workflows/build.yml" and .event == "workflow_dispatch" and
+            .head_sha == $sha and .head_branch == $tag and .conclusion == "success"'
+          echo "SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+          path: dist
+          merge-multiple: true
+      - name: Publish draft
+        run: |
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          cp scripts/install.sh dist/
+          cd dist
+          files=(oxrift-linux-amd64 oxrift-linux-arm64 oxrift-windows-amd64.exe licenses install.sh)
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS
+          gh release upload "$TAG" "${files[@]}" SHA256SUMS --clobber
+          gh release edit "$TAG" --draft=false --latest
