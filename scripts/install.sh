@@ -275,7 +275,7 @@ for command in curl sha256sum systemctl useradd runuser flock; do
     command -v "$command" >/dev/null || fail "缺少命令 $command。"
 done
 
-repository=https://github.com/hajidishu/oxrift
+repository=https://github.com/wmsxwd/oxrift
 if [[ -z $version ]]; then
     latest=$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "$repository/releases/latest")
     version=${latest##*/}
