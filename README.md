@@ -32,7 +32,7 @@ curl -fsSLo oxrift-install.sh https://raw.githubusercontent.com/wmsxwd/oxrift/ma
 | 14 | 在运行中的 firewalld 默认区域或 UFW 放行指定的 TCP 和 UDP 端口。输入 `ALL` 并确认会放行全部端口，可能暴露其他服务。建议只开放所需端口。 |
 | 15 | 退出菜单。 |
 
-管理脚本来自本仓库的 `main` 分支。核心仍从 [hajidishu/oxrift Releases](https://github.com/hajidishu/oxrift/releases) 下载并校验 SHA-256。
+管理脚本来自本仓库的 `main` 分支。核心从 [wmsxwd/oxrift Releases](https://github.com/wmsxwd/oxrift/releases) 下载并校验 SHA-256。
 
 **安装或更新 Oxrift**
 
@@ -52,7 +52,7 @@ curl -fsSLo oxrift-install.sh https://raw.githubusercontent.com/wmsxwd/oxrift/ma
 
 ## 手动运行
 
-从 v0.0.2 起，可以在 [GitHub Releases](https://github.com/hajidishu/oxrift/releases) 直接下载对应系统的可执行文件。Linux 下载后要赋予执行权限，例如 `chmod +x oxrift-linux-amd64`。Windows 使用 `oxrift-windows-amd64.exe`。项目和第三方许可证可在发布页单独下载。
+可以在 [GitHub Releases](https://github.com/wmsxwd/oxrift/releases) 直接下载对应系统的可执行文件。Linux 下载后要赋予执行权限，例如 `chmod +x oxrift-linux-amd64`。Windows 使用 `oxrift-windows-amd64.exe`。项目和第三方许可证可在发布页单独下载。
 
 也可以在仓库根目录用 Rust 1.92 或更新版本编译。构建 AWS-LC 的 TLS 组件需要 C/C++ 工具链、CMake 和 libclang。Windows 如果找不到 libclang，请将 `LIBCLANG_PATH` 指向包含 `libclang.dll` 的目录。
 
@@ -89,7 +89,7 @@ inbounds:
 
 ## 配置文档
 
-- [在线文档](https://hajidishu.github.io/oxrift/)
+- [在线文档](https://github.com/wmsxwd/oxrift/tree/main/docs)
 - [配置参考](docs/configuration.md) · [服务端与客户端示例](docs/configuration-example.md)
 - [V2Node 面板接入](docs/panels/v2node.md) · [Xboard 机器模式](docs/panels/xbnode.md) · [PPanel 接入](docs/panels/ppanel.md) · [VLESS](docs/inbounds/vless.md) · [VMess](docs/inbounds/vmess.md)
 - [待办功能](docs/TODO.md)

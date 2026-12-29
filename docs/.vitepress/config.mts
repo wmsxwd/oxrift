@@ -1,7 +1,7 @@
 import { slug } from 'github-slugger'
 import { defineConfig } from 'vitepress'
 
-const repository = 'https://github.com/hajidishu/oxrift'
+const repository = 'https://github.com/wmsxwd/oxrift'
 const installGuide = `${repository}/blob/main/README.md#linux-一键安装`
 const protocols = [
   ['SOCKS5', 'socks5'],
